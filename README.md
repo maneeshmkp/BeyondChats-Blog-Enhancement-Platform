@@ -132,7 +132,7 @@ backend/
 
 ```env
 PORT=5000
-MONGODB_URI=mongodb://localhost:27017/beyondchats
+MONGODB_URI=mongodb://localhost:2701//mkp
 NODE_ENV=development
 LOG_LEVEL=info
 SCRAPE_URL=https://beyondchats.com/blogs/
