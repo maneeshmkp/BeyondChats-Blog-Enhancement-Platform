@@ -1,0 +1,30 @@
+{
+  "name": "beyondchats-article-enhancement",
+  "version": "1.0.0",
+  "description": "Automation script for article enhancement using Google Search and LLM",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "enhance-all": "node src/index.js --all",
+    "enhance-single": "node src/index.js --id"
+  },
+  "keywords": [
+    "article",
+    "enhancement",
+    "llm",
+    "google-search",
+    "automation"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "axios": "^1.6.2",
+    "cheerio": "^1.0.0-rc.12",
+    "dotenv": "^16.3.1",
+    "openai": "^4.26.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  }
+}
