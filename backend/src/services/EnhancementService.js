@@ -623,258 +623,95 @@
 
 const axios = require("axios");
 const cheerio = require("cheerio");
-const AppError = require("../utils/AppError");
-const OpenAI = require("openai").default;
+const OpenAI = require("openai");
 
-/**
- * Enhancement Service
- * Phase-2 AI enhancement with search + scraping + OpenAI rewrite
- */
 class EnhancementService {
-
-  /* =====================================================
-     GOOGLE SEARCH
-  ===================================================== */
-
-  static async googleSearch(query, numResults = 5) {
-    try {
-      const serpApiKey = process.env.SERP_API_KEY;
-      const googleApiKey = process.env.GOOGLE_API_KEY;
-      const searchEngineId = process.env.GOOGLE_SEARCH_ENGINE_ID;
-
-      if (serpApiKey) {
-        return await this.serpApiSearch(query, numResults, serpApiKey);
-      }
-
-      if (googleApiKey && searchEngineId) {
-        return await this.googleCustomSearch(
-          query,
-          numResults,
-          googleApiKey,
-          searchEngineId
-        );
-      }
-
-      console.warn("[EnhancementService] No search API configured");
-      return [];
-
-    } catch (error) {
-      console.error("[EnhancementService] Search error:", error.message);
-      return [];
-    }
-  }
-
-  static async serpApiSearch(query, numResults, apiKey) {
-    const response = await axios.get("https://serpapi.com/search", {
-      params: {
-        q: query,
-        api_key: apiKey,
-        engine: "google",
-        num: numResults
-      },
-      timeout: 15000
-    });
-
-    const results = response.data.organic_results || [];
-
-    return results.slice(0, numResults).map(r => ({
-      title: r.title,
-      url: r.link,
-      snippet: r.snippet || ""
-    }));
-  }
-
-  static async googleCustomSearch(query, numResults, apiKey, cx) {
-    const response = await axios.get(
-      "https://www.googleapis.com/customsearch/v1",
-      {
-        params: {
-          q: query,
-          key: apiKey,
-          cx,
-          num: Math.min(numResults, 10)
-        },
-        timeout: 15000
-      }
-    );
-
-    return (response.data.items || []).map(item => ({
-      title: item.title,
-      url: item.link,
-      snippet: item.snippet || ""
-    }));
-  }
-
-  /* =====================================================
-     SCRAPING
-  ===================================================== */
-
-  static async scrapeUrl(url) {
-    try {
-      const response = await axios.get(url, {
-        timeout: 10000,
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
-        }
-      });
-
-      const $ = cheerio.load(response.data);
-
-      $("script, style, nav, footer, header").remove();
-
-      let content = "";
-
-      $("p").each((_, el) => {
-        const text = $(el).text().trim();
-        if (text.length > 40) {
-          content += text + "\n\n";
-        }
-      });
-
-      content = content.substring(0, 1200);
-
-      return {
-        success: content.length > 200,
-        content,
-        url
-      };
-
-    } catch (err) {
-      return {
-        success: false,
-        content: "",
-        url
-      };
-    }
-  }
-
-  /* =====================================================
-     OPENAI REWRITE (FIXED)
-  ===================================================== */
 
   static async rewriteArticleWithLLM({
     originalTitle,
     originalContent,
-    externalArticles = []
   }) {
     try {
       const apiKey = process.env.OPENAI_API_KEY;
 
+      console.log("🔑 OpenAI key exists:", !!apiKey);
+
       if (!apiKey) {
-        console.warn("❌ OPENAI_API_KEY not configured");
+        console.warn("❌ OPENAI_API_KEY not found");
         return null;
       }
 
-      const client = new OpenAI({ apiKey });
-
-      let references = "";
-
-      if (externalArticles.length > 0) {
-        references =
-          "\n\nReference material:\n" +
-          externalArticles
-            .map((a, i) =>
-              `${i + 1}. ${a.title}\n${a.content}`
-            )
-            .join("\n\n");
-      }
+      const openai = new OpenAI({
+        apiKey,
+        timeout: 60000,
+      });
 
       const prompt = `
-Rewrite and significantly enhance the article below.
-
-Title:
-${originalTitle}
-
-Content:
-${originalContent}
-
-${references}
+Rewrite and improve the following blog article.
 
 Requirements:
-- Improve structure and readability
-- Add headings and subheadings
-- Expand explanations
-- Professional blog tone
-- 1000–1500 words
-- Output ONLY the article
+- Improve structure and headings
+- Expand important points
+- Professional tone
+- Return ONLY rewritten article
+
+TITLE:
+${originalTitle}
+
+CONTENT:
+${originalContent}
 `;
 
-      const response = await client.chat.completions.create({
-        model: "gpt-4o-mini",
+      console.log("🚀 Calling OpenAI...");
+
+      const response = await openai.chat.completions.create({
+        model: "gpt-3.5-turbo",
         temperature: 0.7,
         max_tokens: 1800,
         messages: [
-          { role: "system", content: "You are a professional technical content writer." },
+          { role: "system", content: "You are a professional blog writer." },
           { role: "user", content: prompt }
         ]
       });
 
-      const content =
-        response.choices?.[0]?.message?.content;
+      const enhanced =
+        response.choices?.[0]?.message?.content || null;
 
-      if (!content || content.length < 200) {
+      if (!enhanced) {
         console.warn("⚠️ OpenAI returned empty content");
         return null;
       }
 
-      console.log(`✅ AI enhancement generated (${content.length} chars)`);
+      console.log("✅ AI content generated:", enhanced.length, "chars");
 
-      return content;
+      return enhanced;
 
     } catch (error) {
-      console.error("❌ OpenAI error:", error.message);
+      console.error("❌ OpenAI ERROR");
+
+      if (error.response?.data) {
+        console.error(JSON.stringify(error.response.data, null, 2));
+      } else {
+        console.error(error.message);
+      }
+
       return null;
     }
   }
 
-  /* =====================================================
-     MAIN ORCHESTRATION
-  ===================================================== */
+  static async enhanceArticle(title, originalContent) {
+    console.log("🔁 Enhancement started");
 
-  static async enhanceArticle(title, originalContent, originalUrl) {
-    try {
-      console.log("\n========== ENHANCEMENT START ==========");
+    const enhancedContent =
+      await this.rewriteArticleWithLLM({
+        originalTitle: title,
+        originalContent,
+      });
 
-      const searchResults = await this.googleSearch(title, 5);
-
-      const scrapedArticles = [];
-
-      for (const result of searchResults.slice(0, 2)) {
-        const scraped = await this.scrapeUrl(result.url);
-        if (scraped.success) {
-          scrapedArticles.push({
-            title: result.title,
-            url: result.url,
-            content: scraped.content
-          });
-        }
-      }
-
-      const enhancedContent =
-        await this.rewriteArticleWithLLM({
-          originalTitle: title,
-          originalContent,
-          externalArticles: scrapedArticles
-        });
-
-      console.log("========== ENHANCEMENT COMPLETE ==========");
-
-      return {
-        enhancedContent,
-        sourceUrls: scrapedArticles.map(a => ({
-          title: a.title,
-          url: a.url
-        })),
-        isEnhanced: !!enhancedContent
-      };
-
-    } catch (error) {
-      throw new AppError(
-        "Article enhancement failed",
-        500
-      );
-    }
+    return {
+      enhancedContent,
+      isEnhanced: !!enhancedContent,
+    };
   }
 }
 
